@@ -1,0 +1,25 @@
+@import "tailwindcss";
+
+/* Une palette volontairement réduite : papier, encre, et deux accents discrets */
+@theme {
+  --font-serif: "Instrument Serif", Georgia, serif;
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --color-paper: #f7f5f0;
+  --color-ink: #1c1b19;
+  --color-muted: #8a8680;
+  --color-line: #e2ded5;
+  --color-sage: #5f7a5c;
+  --color-rust: #b0472f;
+  --color-band: #1f4e5a;   /* la couleur du bandeau : changez-la ici */
+}
+
+@layer base {
+  html {
+    @apply bg-paper text-ink font-sans antialiased;
+  }
+  ::selection {
+    @apply bg-ink text-paper;
+  }
+}

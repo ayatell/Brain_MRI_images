@@ -5,3 +5,7 @@ scikit-image
 scikit-learn
 pandas
 joblib
+scipy
+fastapi 
+uvicorn 
+python-multipart

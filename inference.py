@@ -26,8 +26,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from phase1_pretraitement import pretraiter                    # phase 1
-from phase2_extraction_features import extraire, segmenter     # phase 2
+from preprocessing import pretraiter
+from extraction_features import extraire, segmenter
 
 # ------------------------------------------------------------------ paramètres
 NOMS_CLASSES = ["Sain", "Tumeur"]
