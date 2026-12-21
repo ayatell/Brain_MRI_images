@@ -1,3 +1,20 @@
+"""
+PHASE 4 — RECONNAISSANCE / INFÉRENCE : AIDE AU DIAGNOSTIC
+Entrée  : une IRM brute (ou un dossier d'IRM) + un modèle entraîné en phase 3
+Sortie  : verdict (Sain / Tumeur) + probabilité, figure explicative par image,
+          outputs/predictions/predictions.csv
+
+La nouvelle image suit EXACTEMENT le même chemin que les images d'entraînement :
+    phase 1 (recadrage, médian, CLAHE) -> phase 2 (Otsu, crâne, features) -> modèle
+C'est pourquoi on réutilise directement les fonctions des fichiers des phases 1 et 2.
+
+Utilisation :
+    python phase4_inference.py --image data/brain_tumor/Testing/glioma/Te-gl_0010.jpg
+    python phase4_inference.py --image data/brain_tumor/Testing/notumor --modele models/arbre.joblib
+    python phase4_inference.py --galerie data/brain_tumor/Testing
+    python phase4_inference.py --image IRM.jpg                    (sans --modele : menu de choix)
+    python phase4_inference.py --comparer data/brain_tumor/Testing/glioma/Te-gl_0010.jpg
+"""
 import argparse
 import os
 import random
@@ -9,17 +26,46 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from preprocessing import pretraiter                    # phase 1
-from extraction_features import extraire, segmenter
+from phase1_pretraitement import pretraiter                    # phase 1
+from phase2_extraction_features import extraire, segmenter     # phase 2
 
+# ------------------------------------------------------------------ paramètres
 NOMS_CLASSES = ["Sain", "Tumeur"]
 SEUIL_DECISION = 0.5        # P(tumeur) >= 0.5 -> "Tumeur". Le baisser augmente la sensibilité
 EXTENSIONS = {".jpg", ".jpeg", ".png"}
 CLASSES_CONNUES = {"glioma", "meningioma", "notumor", "pituitary"}
 
+
+# ================================================================== PRÉDICTION
 def charger_modele(chemin):
     paquet = joblib.load(chemin)                 # {"modele": ..., "features": [...]}
     return paquet["modele"], paquet["features"]
+
+
+def lister_modeles(dossier="models"):
+    """Tous les modèles enregistrés par la phase 3 (un fichier .joblib par modèle)."""
+    modeles = sorted(Path(dossier).glob("*.joblib"))
+    if not modeles:
+        raise SystemExit(f"Aucun modèle dans {Path(dossier).resolve()} : lance d'abord la phase 3.")
+    return modeles
+
+
+def choisir_modele(dossier="models"):
+    """Menu dans le terminal : l'utilisateur tape le numéro du modèle voulu."""
+    modeles = lister_modeles(dossier)
+    if len(modeles) == 1:
+        print(f"Modèle utilisé : {modeles[0].name}")
+        return modeles[0]
+    print("Modèles disponibles :")
+    for i, m in enumerate(modeles, start=1):
+        print(f"  {i}. {m.stem}")
+    while True:
+        reponse = input(f"Numéro du modèle (1-{len(modeles)}) : ").strip()
+        if reponse.isdigit() and 1 <= int(reponse) <= len(modeles):
+            choix = modeles[int(reponse) - 1]
+            print(f"Modèle utilisé : {choix.name}")
+            return choix
+        print("Choix invalide, recommence.")
 
 
 def diagnostiquer(chemin_image, modele, noms_features):
@@ -40,6 +86,7 @@ def vraie_classe(chemin):
     return parent if parent in CLASSES_CONNUES else None
 
 
+# ================================================================== AFFICHAGE
 def image_superposee(res):
     """Image prétraitée + contour du cerveau (bleu) + zones hyper-intenses (orange)."""
     rgb = cv2.cvtColor(res["finale"], cv2.COLOR_GRAY2RGB)
@@ -78,6 +125,7 @@ def figure_diagnostic(res, chemin_image, sortie):
     plt.close(fig)
 
 
+# ================================================================== MODES
 def predire(chemin, modele, noms_features, sortie):
     """Une image ou un dossier entier (sous-dossiers compris)."""
     os.makedirs(sortie, exist_ok=True)
@@ -131,19 +179,61 @@ def galerie(dossier_test, modele, noms_features, sortie, n_par_classe=2):
     print(f"Figure enregistrée : {chemin}")
 
 
+def comparer(chemin_image, sortie, dossier_models="models"):
+    """Passe UNE image dans TOUS les modèles enregistrés. Les phases 1 et 2 sont
+    faites une seule fois : seule la décision finale change d'un modèle à l'autre."""
+    etapes = pretraiter(chemin_image)
+    img = etapes["finale"]
+    features = extraire(img)
+    res = {"brute": etapes["brute"], "finale": img, "seg": segmenter(img)}
+    verite = vraie_classe(chemin_image)
+
+    lignes = []
+    print(f"\nImage : {Path(chemin_image).name}" + (f"   (vraie classe : {verite})" if verite else ""))
+    for chemin_modele in lister_modeles(dossier_models):
+        modele, noms_features = charger_modele(chemin_modele)
+        x = np.array([[features[n] for n in noms_features]])
+        proba = float(modele.predict_proba(x)[0, 1])
+        verdict = NOMS_CLASSES[int(proba >= SEUIL_DECISION)]
+        print(f"  {chemin_modele.stem:10s} -> {verdict:7s} P(tumeur) = {proba:.3f}")
+        lignes.append(f"{chemin_modele.stem} : {verdict} ({proba:.0%})")
+
+    fig, axes = plt.subplots(1, 3, figsize=(13, 5.2))
+    axes[0].imshow(res["brute"], cmap="gray"); axes[0].set_title("IRM d'origine")
+    axes[1].imshow(res["finale"], cmap="gray"); axes[1].set_title("Après phase 1 (CLAHE)")
+    axes[2].imshow(image_superposee(res))
+    axes[2].set_title("Cerveau (bleu) / zones hyper-intenses (orange)")
+    for a in axes:
+        a.axis("off")
+    titre = Path(chemin_image).name + (f" — vraie classe : {verite}" if verite else "")
+    fig.suptitle(titre + "\n" + "   |   ".join(lignes), fontsize=12, fontweight="bold")
+    fig.tight_layout(pad=1.5)
+    os.makedirs(sortie, exist_ok=True)
+    chemin = os.path.join(sortie, f"{Path(chemin_image).stem}_comparaison.png")
+    fig.savefig(chemin, dpi=100)
+    plt.close(fig)
+    print(f"Figure enregistrée : {chemin}")
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="Phase 4 : aide au diagnostic sur de nouvelles IRM")
-    ap.add_argument("--modele", default="models/svm.joblib", help="modèle de la phase 3")
+    ap.add_argument("--modele", default=None,
+                    help="ex. models/svm.joblib ; sans cette option, un menu propose les modèles")
     ap.add_argument("--image", help="une IRM brute ou un dossier d'IRM")
     ap.add_argument("--galerie", help="dossier Testing : grille d'exemples pour le rapport")
+    ap.add_argument("--comparer", help="une IRM : verdict de TOUS les modèles côte à côte")
     ap.add_argument("--sortie", default="outputs/predictions")
     args = ap.parse_args()
 
-    modele, noms_features = charger_modele(args.modele)
-    if args.image:
-        predire(args.image, modele, noms_features, args.sortie)
-    if args.galerie:
-        galerie(args.galerie, modele, noms_features, "outputs")
-    if not args.image and not args.galerie:
-        print("Ajoute --image CHEMIN et/ou --galerie data/brain_tumor/Testing")
+    if args.comparer:
+        comparer(args.comparer, args.sortie)
+    if args.image or args.galerie:
+        chemin_modele = args.modele or choisir_modele()
+        modele, noms_features = charger_modele(chemin_modele)
+        if args.image:
+            predire(args.image, modele, noms_features, args.sortie)
+        if args.galerie:
+            galerie(args.galerie, modele, noms_features, "outputs")
+    if not (args.image or args.galerie or args.comparer):
+        print("Ajoute --image CHEMIN, --comparer IMAGE et/ou --galerie data/brain_tumor/Testing")
     print("⚠ Outil pédagogique d'aide au diagnostic : il ne remplace pas l'avis d'un radiologue.")
