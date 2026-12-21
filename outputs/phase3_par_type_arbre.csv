@@ -1,0 +1,5 @@
+classe,nb_images,taux_correct
+glioma,400,0.91
+meningioma,400,0.975
+notumor,400,0.95
+pituitary,400,0.9725

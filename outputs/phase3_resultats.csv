@@ -1,0 +1,3 @@
+modele,accuracy,precision,sensibilite,specificite,f1,auc,params
+svm,0.979375,0.9991445680068435,0.9733333333333334,0.9975,0.9860700717602364,0.9938791666666666,"{""clf__C"": 100, ""clf__gamma"": 0.01, ""clf__kernel"": ""rbf""}"
+arbre,0.951875,0.9828030954428203,0.9525,0.95,0.9674143038510368,0.95125,"{""clf__criterion"": ""entropy"", ""clf__max_depth"": null, ""clf__min_samples_leaf"": 1}"
